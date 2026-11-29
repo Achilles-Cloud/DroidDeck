@@ -11,6 +11,8 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 object GuestCommand {
+    private const val LOG_FLUSH_INTERVAL = 32
+
     fun run(context: Context, argv: List<String>, fakeRoot: Boolean = false, logName: String? = null,
             linkDir: File? = null, extraBinds: List<String>? = null, fastPath: Boolean = false, cancelled: AtomicBoolean? = null,
             redact: Regex? = null, onLine: (String) -> Unit): Int {
@@ -20,9 +22,20 @@ object GuestCommand {
             } catch (e: Exception) { null }
         }
         log?.println("== ${java.util.Date()} ${redacted(argv.joinToString(" "), redact)}")
+        var pendingLogLines = 0
         try {
-            return runLogged(context, argv, fakeRoot, linkDir, extraBinds, fastPath, cancelled) { line -> log?.println(redacted(line, redact)); log?.flush(); onLine(line) }
+            return runLogged(context, argv, fakeRoot, linkDir, extraBinds, fastPath, cancelled) { line ->
+                log?.let {
+                    it.println(redacted(line, redact))
+                    if (++pendingLogLines >= LOG_FLUSH_INTERVAL) {
+                        it.flush()
+                        pendingLogLines = 0
+                    }
+                }
+                onLine(line)
+            }
         } finally {
+            log?.flush()
             log?.close()
         }
     }
